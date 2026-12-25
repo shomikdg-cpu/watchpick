@@ -5304,7 +5304,7 @@ function setWantSort(s){
 // would mean changing one screen's filters silently changes the other's too. Want to Watch is
 // already a small, already-fetched local list, so this just filters it in memory — no new TMDB
 // calls needed.
-let wantFilters={ mediaType:'both', genres:new Set(), langs:new Set(), platforms:new Set() };
+let wantFilters={ mediaType:'both', genres:new Set(), langs:new Set(), platforms:new Set(), avail:'all' };
 let wantFiltersOpen=false;
 
 // A combined "genre label → set of TMDB genre ids" map, merging BOTH the movie (GENRES) and TV
@@ -5343,13 +5343,25 @@ function applyWantFilters(items){
     out=out.filter(i=>wantFilters.langs.has(i.lang));
   }
   if(wantFilters.platforms.size){
-    out=out.filter(i=>(i.platforms||[]).some(p=>wantFilters.platforms.has(p)));
+    out=out.filter(i=>(wlAvailOf(i).platforms||[]).some(p=>wantFilters.platforms.has(p)));
+  }
+  if(wantFilters.avail!=='all'){
+    out=out.filter(i=>wantAvailMatch(i,wantFilters.avail));
   }
   return out;
 }
+// Stream / Rent-Buy for My List — same meaning as Discover's matchesAvail(): "Stream" = any provider offering it on a
+// subscription or free tier, "Rent/Buy" = any provider offering it to rent or buy. Reads the FRESH availability lookup
+// (wlAvailOf) so it agrees with the tags shown on the cards, falling back to saved data until that lookup lands.
+function wantAvailMatch(item,kind){
+  const labels=Object.values(wlAvailOf(item).avail||{});
+  if(kind==='stream') return labels.includes('Stream')||labels.includes('Free');
+  if(kind==='rent') return labels.includes('Rent/Buy');
+  return true;
+}
 
 function wantFiltersActive(){
-  return wantFilters.mediaType!=='both'||wantFilters.genres.size>0||wantFilters.langs.size>0||wantFilters.platforms.size>0;
+  return wantFilters.mediaType!=='both'||wantFilters.genres.size>0||wantFilters.langs.size>0||wantFilters.platforms.size>0||wantFilters.avail!=='all';
 }
 
 function toggleWantFiltersPanel(){ wantFiltersOpen=!wantFiltersOpen; renderWatchlist(); }
@@ -5380,8 +5392,9 @@ function toggleWantPlatform(key){
   if(wantFilters.platforms.has(key)) wantFilters.platforms.delete(key); else wantFilters.platforms.add(key);
   renderWatchlist();
 }
+function setWantAvail(k){ wantFilters.avail=(wantFilters.avail===k?'all':k); renderWatchlist(); }
 function resetWantFilters(){
-  wantFilters={ mediaType:'both', genres:new Set(), langs:new Set(), platforms:new Set() };
+  wantFilters={ mediaType:'both', genres:new Set(), langs:new Set(), platforms:new Set(), avail:'all' };
   renderWatchlist();
 }
 
@@ -5397,11 +5410,17 @@ function wantFilterPanelHTML(wantItemsUnfiltered){
       Object.entries(WANT_GENRE_MAP).forEach(([label,ids])=>{ if(ids.has(id)) presentGenreLabels.add(label); });
     });
     if(i.lang) presentLangs.add(i.lang);
-    (i.platforms||[]).forEach(p=>presentPlatforms.add(p));
+    (wlAvailOf(i).platforms||[]).forEach(p=>presentPlatforms.add(p));
   });
 
   const mtRow=`<div class="fbar-label">Type</div>`+
     ['both','movie','tv'].map(t=>`<div class="fpill ${wantFilters.mediaType===t?'on':''}" onclick="setWantMediaType('${t}')">${t==='both'?'All':t==='movie'?'Movies':'Series'}</div>`).join('');
+
+  const nStream=wantItemsUnfiltered.filter(i=>wantAvailMatch(i,'stream')).length;
+  const nRent=wantItemsUnfiltered.filter(i=>wantAvailMatch(i,'rent')).length;
+  const aRow=`<div class="fbar-label">Availability</div>`+
+    [['all','All',wantItemsUnfiltered.length],['stream','Stream',nStream],['rent','Rent/Buy',nRent]].map(([k,l,n])=>
+      `<div class="fpill ${wantFilters.avail===k?'on':''}" onclick="setWantAvail('${k}')">${l}<span class="wcount" style="margin-left:4px">${n}</span></div>`).join('');
 
   const genreLabels=[...presentGenreLabels].sort();
   const gRow=genreLabels.length?`<div class="fbar-label">Genre</div>`+
@@ -5422,6 +5441,7 @@ function wantFilterPanelHTML(wantItemsUnfiltered){
       ${wantFiltersActive()?`<div class="filter-sheet-reset" onclick="resetWantFilters()" tabindex="0" role="button">Reset</div>`:''}
     </div>
     <div class="fbar-row" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${mtRow}</div>
+    <div class="fbar-row" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">${aRow}</div>
     ${gRow?`<div class="fbar-row" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">${gRow}</div>`:''}
     ${lRow?`<div class="fbar-row" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">${lRow}</div>`:''}
     ${pRow?`<div class="fbar-row" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">${pRow}</div>`:''}
